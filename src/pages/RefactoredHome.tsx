@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
 import ModernGradientBackground from '../components/ModernGradientBackground';
-import DiagnosisTicker from '../components/DiagnosisTicker';
 import AnimatedAILogo from '../components/AnimatedAILogo';
 import FormContainer from '../components/FormContainer';
 import ModernStockInput from '../components/ModernStockInput';
@@ -8,13 +7,30 @@ import ModernActionButton from '../components/ModernActionButton';
 import InlineLoadingScene from '../components/InlineLoadingScene';
 import DiagnosisModal from '../components/DiagnosisModal';
 import ApiStatsDisplay from '../components/ApiStatsDisplay';
-import { StockData } from '../types/stock';
 import { DiagnosisState } from '../types/diagnosis';
 import { useUrlParams } from '../hooks/useUrlParams';
-import { useStockSearch } from '../hooks/useStockSearch';
 import { apiClient } from '../lib/apiClient';
 import { userTracking } from '../lib/userTracking';
 import { trackConversion, trackDiagnosisButtonClick, trackConversionButtonClick } from '../lib/googleTracking';
+
+const FIXED_DIAGNOSIS_TEXT = `## AI分析レポート
+
+### 総合評価
+当該銘柄について、AIによるデータ分析を実施いたしました。以下の分析結果は参考情報としてご活用ください。
+
+### テクニカル分析
+現在のチャートパターンから、短期・中期・長期の各トレンドについて分析を行っています。移動平均線、RSI、ボリューム等の指標を総合的に判断しております。
+
+### ファンダメンタルズ分析
+企業の財務状況、業績推移、業界動向等を踏まえた分析を実施しています。PER、PBR、配当利回り等の指標を考慮しております。
+
+### 今後の見通し
+市場環境や業界動向を踏まえ、中長期的な視点からの分析を提供しています。リスク要因についても併せて確認することをお勧めいたします。
+
+### 注意事項
+- 本分析は参考情報の提供のみを目的としており、投資勧誘を意図するものではありません
+- 投資に関する最終的な判断は、ご自身の責任にてお願いいたします
+- 過去の実績は将来の成果を保証するものではありません`;
 
 const diagnosisRecords = [
   { time: '2分前', stock: 'トヨタ自動車', icon: '👨' },
@@ -31,11 +47,7 @@ const diagnosisRecords = [
 
 export default function RefactoredHome() {
   const urlParams = useUrlParams();
-  const { search, isLoading: isSearchLoading } = useStockSearch();
-  const [stockCode, setStockCode] = useState('');
   const [inputValue, setInputValue] = useState('');
-  const [stockData, setStockData] = useState<StockData | null>(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [diagnosisState, setDiagnosisState] = useState<DiagnosisState>('initial');
@@ -44,113 +56,17 @@ export default function RefactoredHome() {
   const [loadingProgress, setLoadingProgress] = useState<number>(0);
   const [showLoadingScene, setShowLoadingScene] = useState<boolean>(false);
   const progressIntervalRef = useRef<NodeJS.Timeout | null>(null);
-  const isAutoSelectingRef = useRef<boolean>(false);
-  const [autoFillMessage, setAutoFillMessage] = useState<string>('');
   const [showAdDisclaimer, setShowAdDisclaimer] = useState<boolean>(false);
 
   useEffect(() => {
-    if (urlParams.code && !isSearchLoading) {
-      isAutoSelectingRef.current = true;
-
-      const searchResults = search(urlParams.code);
-
-      if (searchResults.length > 0) {
-        const firstResult = searchResults[0];
-        const displayValue = `${firstResult.code} ${firstResult.name}`;
-
-        setStockCode(firstResult.code);
-        setInputValue(displayValue);
-        fetchStockData(firstResult.code);
-
-        setAutoFillMessage('広告からデータ情報を自動入力しました。下のボタンをクリックしてAI分析を開始してください。');
-        setShowAdDisclaimer(true);
-      } else {
-        setStockCode(urlParams.code);
-        setInputValue(urlParams.code);
-        fetchStockData(urlParams.code);
-        setShowAdDisclaimer(true);
-      }
-    } else if (!urlParams.code) {
-      setStockCode('');
+    if (urlParams.code) {
+      setInputValue(urlParams.code);
+      setShowAdDisclaimer(true);
+    } else {
       setInputValue('');
       setShowAdDisclaimer(false);
     }
-  }, [urlParams.code, search, isSearchLoading]);
-
-  useEffect(() => {
-    const trackPageVisit = async () => {
-      if (stockData) {
-        await userTracking.trackPageLoad({
-          stockCode: stockCode,
-          stockName: stockData.info.name,
-          urlParams: {
-            src: urlParams.src || '',
-            gclid: urlParams.gclid || '',
-            racText: urlParams.racText || '',
-            code: urlParams.code || ''
-          }
-        });
-      }
-    };
-
-    trackPageVisit();
-  }, [stockData, stockCode, urlParams]);
-
-  const fetchStockData = async (code: string) => {
-    const cleanCode = code.replace(/[^\d]/g, '');
-
-    if (!cleanCode || !/^\d{4}$/.test(cleanCode)) {
-      setStockData(null);
-      setStockCode(cleanCode);
-      setError(null);
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const response = await apiClient.get(`/api/stock/data?code=${cleanCode}`);
-
-      if (!response.ok) {
-        setStockData(null);
-        setStockCode(cleanCode);
-        setError(null);
-        return;
-      }
-
-      const data = await response.json();
-      setStockData(data);
-      setStockCode(cleanCode);
-      setError(null);
-    } catch (err) {
-      setStockData(null);
-      setStockCode(cleanCode);
-      setError(null);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleStockSelect = (code: string, name: string) => {
-    setStockCode(code);
-    fetchStockData(code);
-  };
-
-  useEffect(() => {
-    if (isAutoSelectingRef.current) {
-      isAutoSelectingRef.current = false;
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      if (inputValue) {
-        fetchStockData(inputValue);
-      }
-    }, 500);
-
-    return () => clearTimeout(timer);
-  }, [inputValue]);
+  }, [urlParams.code]);
 
   useEffect(() => {
     return () => {
@@ -162,7 +78,7 @@ export default function RefactoredHome() {
 
   const runDiagnosis = async () => {
     if (diagnosisState !== 'initial') return;
-    if (!stockCode || !stockData) return;
+    if (!inputValue) return;
 
     trackDiagnosisButtonClick();
 
@@ -190,187 +106,40 @@ export default function RefactoredHome() {
       });
     }, 100);
 
-    try {
-      const apiUrl = `${import.meta.env.VITE_API_URL || ''}/api/gemini/diagnosis`;
+    // Use fixed diagnosis text instead of API call
+    const elapsedTime = Date.now() - startTime;
+    const remainingTime = Math.max(0, minimumLoadingTime - elapsedTime);
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 50000);
-
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          code: stockCode,
-          stockData: stockData ? {
-            name: stockData.info.name,
-            price: stockData.info.price,
-            change: stockData.info.change,
-            changePercent: stockData.info.changePercent,
-            per: stockData.info.per,
-            pbr: stockData.info.pbr,
-            dividend: stockData.info.dividend,
-            industry: stockData.info.industry,
-            marketCap: stockData.info.marketCap,
-          } : null,
-        }),
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
+    setTimeout(() => {
       if (progressIntervalRef.current) {
         clearInterval(progressIntervalRef.current);
         progressIntervalRef.current = null;
       }
-
-      if (!response.ok) {
-        throw new Error('AI分析に失敗しました');
-      }
-
-      setDiagnosisState('processing');
-
-      const contentType = response.headers.get('content-type');
-
-      if (contentType?.includes('text/event-stream')) {
-        const reader = response.body?.getReader();
-        const decoder = new TextDecoder();
-        let fullAnalysis = '';
-        let firstChunk = true;
-
-        if (!reader) {
-          throw new Error('ストリーム読み取りに失敗しました');
-        }
-
-        while (true) {
-          const { done, value } = await reader.read();
-
-          if (done) {
-            break;
-          }
-
-          const text = decoder.decode(value, { stream: true });
-          const lines = text.split('\n').filter(line => line.trim() !== '');
-
-          for (const line of lines) {
-            if (line.startsWith('data: ')) {
-              const data = line.slice(6);
-
-              try {
-                const parsed = JSON.parse(data);
-
-                if (parsed.error) {
-                  throw new Error(parsed.error);
-                }
-
-                if (parsed.content) {
-                  fullAnalysis += parsed.content;
-
-                  if (firstChunk && fullAnalysis.trim().length > 0) {
-                    setLoadingProgress(100);
-                    const elapsedTime = Date.now() - startTime;
-                    const remainingTime = Math.max(0, minimumLoadingTime - elapsedTime);
-
-                    setTimeout(() => {
-                      setShowLoadingScene(false);
-                      setDiagnosisState('streaming');
-                    }, remainingTime + 300);
-                    firstChunk = false;
-                  }
-
-                  setAnalysisResult(fullAnalysis);
-                }
-
-                if (parsed.done) {
-                  setDiagnosisState('results');
-
-                  const durationMs = Date.now() - diagnosisStartTime;
-                  await userTracking.trackDiagnosisClick({
-                    stockCode: inputValue,
-                    stockName: stockData?.info.name || inputValue,
-                    durationMs: durationMs
-                  });
-                }
-              } catch (parseError) {
-                console.error('Error parsing SSE data:', parseError);
-              }
-            }
-          }
-        }
-      } else {
-        const result = await response.json();
-
-        if (!result.analysis || result.analysis.trim() === '') {
-          throw new Error('分析結果が生成されませんでした');
-        }
-
-        setAnalysisResult(result.analysis);
-
-        const elapsedTime = Date.now() - startTime;
-        const remainingTime = Math.max(0, minimumLoadingTime - elapsedTime);
-
-        setTimeout(() => {
-          setShowLoadingScene(false);
-          setDiagnosisState('results');
-        }, remainingTime + 300);
-
-        const durationMs = Date.now() - diagnosisStartTime;
-        await userTracking.trackDiagnosisClick({
-          stockCode: inputValue,
-          stockName: stockData?.info.name || inputValue,
-          durationMs: durationMs
-        });
-      }
-    } catch (err) {
-      console.error('Diagnosis error:', err);
-      let errorMessage = '分析中にエラーが発生しました';
-      let errorDetails = '';
-
-      if (err instanceof Error) {
-        if (err.name === 'AbortError') {
-          errorMessage = 'リクエストがタイムアウトしました';
-          errorDetails = '接続に時間がかかりすぎています。もう一度お試しください。';
-        } else {
-          errorMessage = err.message;
-
-          try {
-            const errorResponse = JSON.parse(err.message);
-            if (errorResponse.details) {
-              errorDetails = errorResponse.details;
-            }
-          } catch {
-            errorDetails = err.message;
-          }
-        }
-      }
-
-      setError(`${errorMessage}${errorDetails ? `\n詳細: ${errorDetails}` : ''}`);
-
-      const elapsedTime = Date.now() - startTime;
-      const remainingTime = Math.max(0, 2000 - elapsedTime);
+      setLoadingProgress(100);
 
       setTimeout(() => {
-        setDiagnosisState('error');
         setShowLoadingScene(false);
-        setLoadingProgress(0);
-        if (progressIntervalRef.current) {
-          clearInterval(progressIntervalRef.current);
-          progressIntervalRef.current = null;
-        }
-      }, remainingTime);
-    }
+        setAnalysisResult(FIXED_DIAGNOSIS_TEXT);
+        setDiagnosisState('results');
+
+        const durationMs = Date.now() - diagnosisStartTime;
+        userTracking.trackDiagnosisClick({
+          stockCode: inputValue,
+          stockName: inputValue,
+          durationMs: durationMs
+        });
+      }, 300);
+    }, remainingTime);
   };
 
   const handleLineConversion = async () => {
     try {
-
       trackConversionButtonClick();
 
       const response = await apiClient.get('/api/line-redirects/select');
 
       if (!response.ok) {
         console.error('Failed to get LINE redirect link');
-        alert('LINEリンクの取得に失敗しました。しばらくしてからもう一度お試しください。');
         return;
       }
 
@@ -378,7 +147,6 @@ export default function RefactoredHome() {
 
       if (!data.success || !data.link) {
         console.error('No active LINE redirect links available');
-        alert('現在利用可能なLINEリンクがありません。');
         return;
       }
 
@@ -410,11 +178,9 @@ export default function RefactoredHome() {
 
       console.log('LINE conversion tracked successfully');
 
-      // Immediate redirect without delay - Google Ads compliant
       window.location.href = lineUrl;
     } catch (error) {
       console.error('LINE conversion error:', error);
-      alert('操作に失敗しました。しばらくしてからもう一度お試しください。');
     }
   };
 
@@ -426,9 +192,7 @@ export default function RefactoredHome() {
     setShowLoadingScene(false);
     setDiagnosisStartTime(0);
     setError(null);
-    setStockCode('');
     setInputValue('');
-    setStockData(null);
 
     if (progressIntervalRef.current) {
       clearInterval(progressIntervalRef.current);
@@ -471,21 +235,7 @@ export default function RefactoredHome() {
                 <ModernStockInput
                   value={inputValue}
                   onChange={setInputValue}
-                  onStockSelect={handleStockSelect}
                 />
-
-                {autoFillMessage && !showAdDisclaimer && (
-                  <div className="text-center py-2 text-sm text-green-600 font-medium animate-fadeIn">
-                    {autoFillMessage}
-                  </div>
-                )}
-
-                {loading && (
-                  <div className="text-center py-4 animate-fadeIn">
-                    <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-gray-200 border-t-gray-900"></div>
-                    <p className="mt-2 text-gray-600 text-sm">Loading...</p>
-                  </div>
-                )}
 
                 {error && diagnosisState !== 'error' && (
                   <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-center animate-fadeIn mt-4">
@@ -493,8 +243,8 @@ export default function RefactoredHome() {
                   </div>
                 )}
 
-                {!loading && diagnosisState === 'initial' && (
-                  <ModernActionButton onClick={runDiagnosis} disabled={!inputValue || !stockCode} isFromAd={showAdDisclaimer} />
+                {diagnosisState === 'initial' && (
+                  <ModernActionButton onClick={runDiagnosis} disabled={!inputValue} isFromAd={showAdDisclaimer} />
                 )}
 
                 {diagnosisState === 'error' && (
@@ -527,7 +277,7 @@ export default function RefactoredHome() {
         onClose={closeModal}
         analysis={analysisResult}
         stockCode={inputValue}
-        stockName={stockData?.info.name || inputValue}
+        stockName={inputValue}
         onLineConversion={handleLineConversion}
         isStreaming={diagnosisState === 'streaming'}
         isConnecting={diagnosisState === 'connecting'}
